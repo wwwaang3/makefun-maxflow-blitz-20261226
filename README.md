@@ -6,11 +6,12 @@
 
 Exact maximum s-t network flow solver in pure Python 3.13 (standard library only, zero external imports beyond preloaded `os`/`posix`/`sys`). Combines:
 
-- Raw `bytes`-keyed adjacency dicts (skipping `int(u)`/`int(v)` parsing) with a unit-capacity fast path (`cs.count(b"1") == len(cs)`).
-- Exact high-capacity (`>= 1,000,000`) disjoint cut certificate proving min-cut in O(small edges) when `RS` and `RD` are disjoint and every crossing edge enters `RD`.
+- Integer vertex IDs (`0..N-1`) throughout both `main.py` and `grid_dual.py`, keeping AST footprint compact for cold startup.
+- Dedicated unit-capacity fast path (`m >= 100`, `cs.count(b"1") == m`) with 2-hop/3-hop pre-drain, swap-delete adjacency lists, and exact `min(out_s, in_d)` target stop.
+- Exact high-capacity (`>= 1,000,000`) disjoint cut certificate skipping reverse adjacency lists (`hr`), checking `d in hi[s]` once post-pass, and verifying crossing small-edge targets reach `D` forward via high-capacity edges.
 - Exact 2-hop and 3-hop residual drains with early termination at `min(out_s, in_d)`.
 - Lazy-loaded Hassin directed planar-grid dual shortest-path solver (`grid_dual.py`) with inline packed binary min-heap Dijkstra (zero `heapq` import cost), strictly verified for exact `R x C` 4-neighbor grids (`R, C >= 2`) including asymmetric/one-way directed capacities.
-- Sparse `deg(in=1, out=1)` series-parallel vertex contraction and lazy-reverse-edge Dinic with `d in au` BFS shortcut.
+- Sparse `deg(in=1, out=1)` series-parallel vertex contraction and recursive multi-push blocking-flow Dinic with `d in au` BFS shortcut (safe under Python's default recursion limit for `N <= 600`).
 
 ## Run it
 

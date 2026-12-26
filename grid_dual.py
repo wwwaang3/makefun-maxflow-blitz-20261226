@@ -1,8 +1,8 @@
-def grid_dual(s_out, d_in, adj, base_flow):
+def grid_dual(n, s_out, d_in, adj, base_flow):
     # Strictly verify an exact R x C 4-neighbor grid (R >= 2, C >= 2)
     # with S feeding one side and D fed by the opposite side.
-    # Returns exact base_flow + directed Hassin dual shortest path (TOP -> BOT),
-    # or None on any non-grid / diagonal / missing-edge / disconnected mismatch.
+    # Integer vertex IDs (0..n-1). Returns exact base_flow + directed Hassin dual
+    # shortest path (TOP -> BOT), or None on any mismatch.
     rs = len(s_out)
     if rs < 2 or len(d_in) != rs:
         return None
@@ -11,17 +11,29 @@ def grid_dual(s_out, d_in, adj, base_flow):
     if not s_set.isdisjoint(d_set):
         return None
 
-    undir = {}
-    for u, au in adj.items():
-        su = undir.setdefault(u, set())
+    undir = [None] * n
+    n_active = 0
+    for u in range(n):
+        au = adj[u]
+        if not au:
+            continue
+        su = undir[u]
+        if su is None:
+            su = set()
+            undir[u] = su
+            n_active += 1
         for v in au:
             su.add(v)
-            undir.setdefault(v, set()).add(u)
+            sv = undir[v]
+            if sv is None:
+                undir[v] = {u}
+                n_active += 1
+            else:
+                sv.add(u)
 
-    # Left boundary S_nbrs must be a path: deg 2 corners at both ends, deg 3 interior.
     ends = []
     for v in s_set:
-        nv = undir.get(v)
+        nv = undir[v]
         if not nv:
             return None
         ds = len(nv & s_set)
@@ -35,7 +47,7 @@ def grid_dual(s_out, d_in, adj, base_flow):
 
     col0 = [ends[0]]
     seen = {ends[0]}
-    prev, cur = None, ends[0]
+    prev, cur = -1, ends[0]
     for _ in range(rs - 1):
         ns = [v for v in (undir[cur] & s_set) if v != prev]
         if len(ns) != 1 or ns[0] in seen:
@@ -46,14 +58,13 @@ def grid_dual(s_out, d_in, adj, base_flow):
     if cur != ends[1]:
         return None
 
-    # Reconstruct grid columns left-to-right and check exact 4-neighbor bijection.
     grid = [col0]
     c = 0
     while True:
         cc = grid[c]
         pc = grid[c - 1] if c > 0 else None
         if cc[0] in d_set:
-            if set(cc) != d_set or len(seen) != len(undir):
+            if set(cc) != d_set or len(seen) != n_active:
                 return None
             for r in range(rs):
                 exp = {pc[r]}
@@ -102,12 +113,7 @@ def grid_dual(s_out, d_in, adj, base_flow):
     if nf >= 4096:
         return None
 
-    # Build directed planar dual: TOP=0, BOT=1, internal (fr=1..R-1, fc=0..C).
-    # Horizontal u->v (West->East) maps to South dual edge; v->u maps to North dual edge.
-    # Vertical u->v (North->South) maps to West dual edge; v->u maps to East dual edge.
-    # Boundary edges S->col0 and col_{C-1}->D have no reverse dual edge so S and D stay separated.
     dual = [[] for _ in range(nf)]
-    ag = adj.get
     for r in range(rs):
         ft = 0 if r == 0 else 2 + (r - 1) * ws
         fb = 1 if r + 1 == rs else 2 + r * ws
@@ -119,20 +125,17 @@ def grid_dual(s_out, d_in, adj, base_flow):
             u, v = gl[r], gr[r]
             ft = 0 if r == 0 else 2 + (r - 1) * ws + fc
             fb = 1 if r + 1 == rs else 2 + r * ws + fc
-            au, av = ag(u), ag(v)
-            dual[ft].append((fb, au.get(v, 0) if au else 0))
-            dual[fb].append((ft, av.get(u, 0) if av else 0))
+            dual[ft].append((fb, adj[u].get(v, 0)))
+            dual[fb].append((ft, adj[v].get(u, 0)))
     for fc in range(nc):
         col = grid[fc]
         for r in range(rs - 1):
             u, v = col[r], col[r + 1]
             fw = 2 + r * ws + fc
             fe = fw + 1
-            au, av = ag(u), ag(v)
-            dual[fe].append((fw, au.get(v, 0) if au else 0))
-            dual[fw].append((fe, av.get(u, 0) if av else 0))
+            dual[fe].append((fw, adj[u].get(v, 0)))
+            dual[fw].append((fe, adj[v].get(u, 0)))
 
-    # Inline binary min-heap Dijkstra with packed (dist << 12) | node (handles arbitrary caps).
     dist = [1 << 62] * nf
     dist[0] = 0
     heap = [0]
