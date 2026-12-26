@@ -1,30 +1,29 @@
 import os
 import posix
+import sys
 
 
 def _dinic(s, d, adj, limit):
     flow = 0
+    ag = adj.get
     while flow < limit:
         level = {s: 0}
+        lg = level.get
         q = [s]
-        qh = 0
         found = False
-        while qh < len(q):
-            u = q[qh]
-            qh += 1
-            lu = level[u] + 1
-            au = adj.get(u)
+        for u in q:
+            au = ag(u)
             if not au:
                 continue
-            for v, c in au.items():
-                if c > 0 and v not in level:
-                    level[v] = lu
-                    if v == d:
-                        found = True
-                        break
-                    q.append(v)
-            if found:
+            lu = level[u] + 1
+            if d in au:
+                level[d] = lu
+                found = True
                 break
+            for v in au:
+                if v not in level:
+                    level[v] = lu
+                    q.append(v)
         if not found:
             break
         lt = level[d]
@@ -37,15 +36,14 @@ def _dinic(s, d, adj, limit):
                 pushed = st_f[-1]
                 flow += pushed
                 for k in range(1, len(st_u)):
-                    pu = st_u[k - 1]
-                    pv = st_u[k]
+                    pu, pv = st_u[k - 1], st_u[k]
                     au = adj[pu]
                     nc = au[pv] - pushed
                     if nc:
                         au[pv] = nc
                     else:
                         del au[pv]
-                    av = adj.get(pv)
+                    av = ag(pv)
                     if av is None:
                         adj[pv] = {pu: pushed}
                     else:
@@ -57,27 +55,27 @@ def _dinic(s, d, adj, limit):
                 if flow >= limit:
                     return flow
                 continue
-            lu = level.get(u, -2) + 1
+            lu = lg(u, -2) + 1
             if lu < 0:
                 st_u.pop()
                 st_f.pop()
                 continue
             it = iters.get(u)
             if it is None:
-                au = adj.get(u)
+                au = ag(u)
                 if not au:
                     del level[u]
                     st_u.pop()
                     st_f.pop()
                     continue
-                it = [v for v in au if level.get(v, -1) == lu and (lu < lt or v == d)]
+                it = ([d] if d in au else []) if lu == lt else [v for v in au if lg(v, -1) == lu]
                 iters[u] = it
             au = adj[u]
             advanced = False
             while it:
                 v = it[-1]
                 c = au.get(v, 0)
-                if c > 0 and level.get(v, -1) == lu:
+                if c > 0 and lg(v, -1) == lu:
                     st_u.append(v)
                     f = st_f[-1]
                     st_f.append(c if c < f else f)
@@ -101,36 +99,56 @@ def _solve_one(sb, db, n, us, vs, cs):
     d_in = {}
     out_s = in_d = base_flow = n_edges = 0
     adj = {}
+    ag, sg, dg = adj.get, s_out.get, d_in.get
     hi_adj = hi_radj = None
-    for u, v, cb in zip(us, vs, cs):
-        if cb == b"0" or u == v or v == sb or u == db:
-            continue
-        n_edges += 1
-        if u == sb:
-            c = 1 if cb == b"1" else to_int(cb)
-            if v == db:
-                base_flow += c
+
+    if len(cs) >= 200 and cs.count(b"1") == len(cs):
+        for u, v in zip(us, vs):
+            if u == v or v == sb or u == db:
+                continue
+            n_edges += 1
+            if u == sb:
+                if v == db:
+                    base_flow += 1
+                else:
+                    out_s += 1
+                    s_out[v] = sg(v, 0) + 1
+            elif v == db:
+                in_d += 1
+                d_in[u] = dg(u, 0) + 1
             else:
-                out_s += c
-                s_out[v] = s_out.get(v, 0) + c
+                au = ag(u)
+                if au is None:
+                    adj[u] = {v: 1}
+                else:
+                    au[v] = au.get(v, 0) + 1
+    else:
+        for u, v, cb in zip(us, vs, cs):
+            if cb == b"0" or u == v or v == sb or u == db:
+                continue
+            n_edges += 1
+            if u == sb:
+                c = 1 if cb == b"1" else to_int(cb)
+                if v == db:
+                    base_flow += c
+                else:
+                    out_s += c
+                    s_out[v] = sg(v, 0) + c
+                    if c >= 1000000:
+                        if hi_adj is None:
+                            hi_adj, hi_radj = {}, {}
+                        hi_adj.setdefault(u, []).append(v)
+                        hi_radj.setdefault(v, []).append(u)
+            elif v == db:
+                c = 1 if cb == b"1" else to_int(cb)
+                in_d += c
+                d_in[u] = dg(u, 0) + c
                 if c >= 1000000:
                     if hi_adj is None:
                         hi_adj, hi_radj = {}, {}
-                    la = hi_adj.get(u)
-                    if la is None:
-                        hi_adj[u] = [v]
-                    else:
-                        la.append(v)
-                    lr = hi_radj.get(v)
-                    if lr is None:
-                        hi_radj[v] = [u]
-                    else:
-                        lr.append(u)
-        elif v == db:
-            c = 1 if cb == b"1" else to_int(cb)
-            in_d += c
-            d_in[u] = d_in.get(u, 0) + c
-            if c >= 1000000:
+                    hi_adj.setdefault(u, []).append(v)
+                    hi_radj.setdefault(v, []).append(u)
+            elif len(cb) >= 7 and cb[0] != 48:
                 if hi_adj is None:
                     hi_adj, hi_radj = {}, {}
                 la = hi_adj.get(u)
@@ -143,26 +161,13 @@ def _solve_one(sb, db, n, us, vs, cs):
                     hi_radj[v] = [u]
                 else:
                     lr.append(u)
-        elif len(cb) >= 7 and cb[0] != 48:
-            if hi_adj is None:
-                hi_adj, hi_radj = {}, {}
-            la = hi_adj.get(u)
-            if la is None:
-                hi_adj[u] = [v]
             else:
-                la.append(v)
-            lr = hi_radj.get(v)
-            if lr is None:
-                hi_radj[v] = [u]
-            else:
-                lr.append(u)
-        else:
-            c = 1 if cb == b"1" else to_int(cb)
-            au = adj.get(u)
-            if au is None:
-                adj[u] = {v: c}
-            else:
-                au[v] = au.get(v, 0) + c
+                c = 1 if cb == b"1" else to_int(cb)
+                au = ag(u)
+                if au is None:
+                    adj[u] = {v: c}
+                else:
+                    au[v] = au.get(v, 0) + c
 
     if out_s == 0 or in_d == 0:
         return base_flow
@@ -174,34 +179,30 @@ def _solve_one(sb, db, n, us, vs, cs):
             q = [sb]
             hit_d = False
             for x in q:
-                lx = hi_adj.get(x)
-                if lx:
-                    for y in lx:
-                        if y == db:
-                            hit_d = True
-                            break
-                        if y not in rs:
-                            rs.add(y)
-                            q.append(y)
-                    if hit_d:
+                for y in hi_adj.get(x, ()):
+                    if y == db:
+                        hit_d = True
                         break
+                    if y not in rs:
+                        rs.add(y)
+                        q.append(y)
+                if hit_d:
+                    break
             if not hit_d:
                 rd = {db}
                 q = [db]
-                disjoint = True
+                disj = True
                 for x in q:
-                    lx = hi_radj.get(x)
-                    if lx:
-                        for y in lx:
-                            if y in rs:
-                                disjoint = False
-                                break
-                            if y not in rd:
-                                rd.add(y)
-                                q.append(y)
-                        if not disjoint:
+                    for y in hi_radj.get(x, ()):
+                        if y in rs:
+                            disj = False
                             break
-                if disjoint:
+                        if y not in rd:
+                            rd.add(y)
+                            q.append(y)
+                    if not disj:
+                        break
+                if disj:
                     cut_s = 0
                     ok = True
                     for v, c in s_out.items():
@@ -219,7 +220,7 @@ def _solve_one(sb, db, n, us, vs, cs):
                                 cut_s += c
                     if ok and cut_s < 1000000:
                         for u in rs:
-                            au = adj.get(u)
+                            au = ag(u)
                             if au:
                                 for v, c in au.items():
                                     if v not in rs:
@@ -234,23 +235,19 @@ def _solve_one(sb, db, n, us, vs, cs):
                                     break
                     if ok and cut_s < 1000000:
                         return base_flow + cut_s
-        # Fallback: insert all high-cap internal edges into adj
         for u, v, cb in zip(us, vs, cs):
             if len(cb) >= 7 and cb[0] != 48 and u != v and u != sb and v != db and v != sb and u != db:
                 c = to_int(cb)
-                au = adj.get(u)
+                au = ag(u)
                 if au is None:
                     adj[u] = {v: c}
                 else:
                     au[v] = au.get(v, 0) + c
 
-    # Fast 2-hop drain
     flow = base_flow
-    rem_s = s_out
-    rem_d = d_in
+    rem_s, rem_d = s_out, d_in
     f2_used = {}
-    keys = list(rem_s) if len(rem_s) <= len(rem_d) else list(rem_d)
-    for w in keys:
+    for w in (list(rem_s) if len(rem_s) <= len(rem_d) else list(rem_d)):
         sw = rem_s.get(w)
         if sw:
             dw = rem_d.get(w)
@@ -270,11 +267,22 @@ def _solve_one(sb, db, n, us, vs, cs):
     if flow == target:
         return flow
 
-    # Fast 3-hop drain on adj[u]
+    rs_len = len(rem_s)
+    if not f2_used and n >= 6 and rs_len >= 2 and rs_len == len(rem_d) and (n - 2) % rs_len == 0:
+        nc_est = (n - 2) // rs_len
+        if nc_est >= 2 and 2 * (n - 2) + rs_len - nc_est <= n_edges <= 4 * (n - 2):
+            bot_dir = os.environ.get("MAKEFUN_BOT_DIR", "/bot")
+            if bot_dir not in sys.path:
+                sys.path.insert(0, bot_dir)
+            from grid_dual import grid_dual
+            gd = grid_dual(rem_s, rem_d, adj, base_flow)
+            if gd is not None:
+                return gd
+
     if rem_s and rem_d:
         ad = None
         for u in list(rem_s):
-            au = adj.get(u)
+            au = ag(u)
             if not au:
                 continue
             su = rem_s[u]
@@ -291,19 +299,16 @@ def _solve_one(sb, db, n, us, vs, cs):
                         pushed_u += p
                         flow += p
                         if c == p:
-                            if del_vs is None:
-                                del_vs = [v]
-                            else:
-                                del_vs.append(v)
+                            del_vs = [v] if del_vs is None else del_vs + [v]
                         else:
                             au[v] = c - p
-                        av = adj.get(v)
+                        av = ag(v)
                         if av is None:
                             adj[v] = {u: p}
                         else:
                             av[u] = av.get(u, 0) + p
                         if ad is None:
-                            ad = adj.get(db)
+                            ad = ag(db)
                             if ad is None:
                                 ad = {}
                                 adj[db] = ad
@@ -331,48 +336,42 @@ def _solve_one(sb, db, n, us, vs, cs):
     if rem_s:
         adj[sb] = rem_s
     for u, c in rem_d.items():
-        au = adj.get(u)
+        au = ag(u)
         if au is None:
             adj[u] = {db: c}
         else:
             au[db] = au.get(db, 0) + c
     if f2_used:
-        ad = adj.get(db)
+        ad = ag(db)
         if ad is None:
             ad = {}
             adj[db] = ad
         for w, p in f2_used.items():
             ad[w] = ad.get(w, 0) + p
-            aw = adj.get(w)
+            aw = ag(w)
             if aw is None:
                 adj[w] = {sb: p}
             else:
                 aw[sb] = aw.get(sb, 0) + p
 
-    # Series-parallel deg(in=1, out=1) peel on sparse graphs
     if n_edges <= 4 * n and n >= 8:
         radj = {}
         for u, au in adj.items():
             for v in au:
-                rv = radj.get(v)
-                if rv is None:
-                    radj[v] = {u}
-                else:
-                    rv.add(u)
+                radj.setdefault(v, set()).add(u)
         q = [v for v in adj if v != sb and v != db and len(adj[v]) == 1 and len(radj.get(v, ())) == 1]
         while q:
             v = q.pop()
             if v == sb or v == db:
                 continue
-            av = adj.get(v)
-            rv = radj.get(v)
+            av, rv = ag(v), radj.get(v)
             if not av or not rv or len(av) != 1 or len(rv) != 1:
                 continue
             w, c2 = next(iter(av.items()))
             u = next(iter(rv))
             if u == w or u == v or w == v:
                 continue
-            au = adj.get(u)
+            au = ag(u)
             if not au or v not in au:
                 continue
             c1 = au.pop(v)
@@ -384,13 +383,10 @@ def _solve_one(sb, db, n, us, vs, cs):
             if not (u == db or w == sb):
                 cn = c1 if c1 < c2 else c2
                 au[w] = au.get(w, 0) + cn
-                if rw is None:
-                    radj[w] = {u}
-                else:
-                    rw.add(u)
+                radj.setdefault(w, set()).add(u)
                 if u != sb and u != db and len(au) == 1 and len(radj.get(u, ())) == 1:
                     q.append(u)
-                aw = adj.get(w)
+                aw = ag(w)
                 if w != sb and w != db and aw and len(aw) == 1 and len(radj.get(w, ())) == 1:
                     q.append(w)
 
@@ -410,16 +406,12 @@ def main():
         chunks.append(b)
     posix.close(fd)
     data = chunks[0] if len(chunks) == 1 else b"".join(chunks)
-
     toks = data.split()
     tc = int(toks[0])
     pos = 1
     out = []
     for _ in range(tc):
-        n = int(toks[pos])
-        m = int(toks[pos + 1])
-        sb = toks[pos + 2]
-        db = toks[pos + 3]
+        n, m, sb, db = int(toks[pos]), int(toks[pos + 1]), toks[pos + 2], toks[pos + 3]
         pos += 4
         if m == 0:
             out.append("0")
@@ -430,8 +422,7 @@ def main():
     raw = ("\n".join(out) + "\n").encode()
     fd = posix.open(out_dir + "/" + name[:-3] + ".out", posix.O_WRONLY | posix.O_CREAT | posix.O_TRUNC, 0o644)
     view = memoryview(raw)
-    w = 0
-    tot = len(raw)
+    w, tot = 0, len(raw)
     while w < tot:
         w += posix.write(fd, view[w:])
     posix.close(fd)
